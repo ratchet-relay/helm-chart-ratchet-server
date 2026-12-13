@@ -31,6 +31,14 @@ tests:
       - failedTemplate:
           errorPattern: "nodes.a.role must be standalone, clustered or read_replica"
 
+  - it: refuses an unknown KEK encoding
+    set:
+      nodes: {a: {}, b: {}, c: {}}
+      kek.encoding: hex
+    asserts:
+      - failedTemplate:
+          errorPattern: "kek.encoding must be raw or base64"
+
   - it: refuses a node name that is not a DNS label
     set:
       nodes: {Node_A: {}, b: {}, c: {}}

@@ -102,6 +102,8 @@ spec:
               value: /run/ratchet/ca/{{ $root.Values.tls.ca.clientsKey }}
             - name: KEK
               value: /run/ratchet/kek/{{ $root.Values.kek.key }}
+            - name: KEK_ENCODING
+              value: {{ $root.Values.kek.encoding | quote }}
             {{- if $health }}
             - name: HEALTH_CERT
               value: /run/ratchet/health/{{ $root.Values.health.certKey }}

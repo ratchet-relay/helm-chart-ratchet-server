@@ -24,7 +24,7 @@ By default the chart reads these Secrets in the release's namespace (`<fullname>
 | Secret | Keys | What |
 |---|---|---|
 | `<fullname>-<node>-tls` | `tls.crt`, `tls.key` | The node's certificate and key (type `kubernetes.io/tls`, as cert-manager writes it) |
-| `<fullname>-<node>-kek` | `kek.bin` | The node's 32-byte key-encryption key. Never change it under a node's data. |
+| `<fullname>-<node>-kek` | `kek.bin` | The node's 32-byte key-encryption key, raw, or as base64 text with `kek.encoding: base64`. Never change it under a node's data. |
 | `<fullname>-ca` | `nodes-ca.pem`, `clients-ca.pem` | The CA that signs the nodes, and the CA that signs the clients |
 | `found.adminSecret.secretName` | `tls.crt`, `tls.key` | The admin client, whose SPIFFE ID is `adminPrincipal`, for the founding Job |
 
@@ -93,6 +93,8 @@ cert-manager puts the CA in each Secret as `ca.crt`. Set `tls.ca.fromNodeSecret:
 
 **Secrets Store CSI driver.** Set `nodes.<node>.tlsVolume` and `kekVolume` to a `csi` volume with the node's `SecretProviderClass`. Name its objects to match `tls.certKey`, `tls.keyKey` and `kek.key` (`objectAlias` on AWS). Give each node its own class, so a pod can only read its own key.
 
+The driver writes a secret as it's stored. A KEK kept as base64 text, as the Terraform module stores it in Secrets Manager, needs `kek.encoding: base64`: the pod decodes it at start. The default, `raw`, takes the 32 bytes as they are.
+
 ## Founding
 
 With `found.enabled` (the default) and clustered nodes, a Job:
@@ -141,9 +143,10 @@ A standalone node can use `RollingUpdate`.
 | Lint | `helm lint --strict charts/ratchet-server -f charts/ratchet-server/ci/<name>-values.yaml` |
 | Unit tests | `docker run --rm -v "$PWD/charts/ratchet-server":/apps helmunittest/helm-unittest:4.3.2-1.3.0 .` |
 | Schemas | `helm template t charts/ratchet-server -f ... \| kubeconform -strict -summary -` |
+| The init container's script | `tests/prepare/run.sh`, in the server image (needs docker) |
 | A real cluster | `tests/e2e/run.sh`, against the current kubectl context (CI uses kind) |
 
-CI runs all four on every pull request and in the merge queue. A change to only Markdown files and `.github/` skips them, unless it's in `.github/workflows/` or `.github/scripts/`.
+CI runs all five on every pull request and in the merge queue. A change to only Markdown files and `.github/` skips them, unless it's in `.github/workflows/` or `.github/scripts/`.
 
 ## License
 

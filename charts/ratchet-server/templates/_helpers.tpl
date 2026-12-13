@@ -121,6 +121,9 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
 {{- else if or (lt (len $clustered) 3) (gt (len $clustered) 16) -}}
 {{- fail "nodes: a cluster needs 3 to 16 clustered nodes, plus any read replicas" -}}
 {{- end -}}
+{{- if not (has .Values.kek.encoding (list "raw" "base64")) -}}
+{{- fail "kek.encoding must be raw or base64" -}}
+{{- end -}}
 {{- if not (has (int .Values.found.voters) (list 3 5)) -}}
 {{- fail "found.voters must be 3 or 5" -}}
 {{- end -}}

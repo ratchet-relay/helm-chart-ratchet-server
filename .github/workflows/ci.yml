@@ -68,7 +68,7 @@ jobs:
           done
       # shellcheck comes with the runner.
       - name: shellcheck
-        run: shellcheck .github/scripts/*.sh "$CHART"/files/*.sh tests/e2e/*.sh
+        run: shellcheck .github/scripts/*.sh "$CHART"/files/*.sh tests/e2e/*.sh tests/prepare/*.sh
 
   kubeconform:
     needs: changes
@@ -111,6 +111,9 @@ jobs:
       # As the runner's user, which has no home in the image: Helm's plugin cache goes to /tmp.
       - name: helm-unittest
         run: docker run --rm -u "$(id -u)" -e XDG_CACHE_HOME=/tmp/.cache -v "$PWD/$CHART":/apps "$HELM_UNITTEST_IMAGE" .
+      # The init container's script in the server image: a raw KEK, a base64 KEK, and refusals.
+      - name: prepare.sh, in the server image
+        run: tests/prepare/run.sh
 
   e2e:
     name: e2e

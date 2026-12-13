@@ -25,6 +25,9 @@ nodes:
   ratchet-2:
     host: ratchet-2.ratchet.internal
     zone: us-east-1c
+# The Terraform module stores each KEK as base64 text, which the CSI driver writes as it is.
+kek:
+  encoding: base64
 found:
   adminSecret:
     secretName: ratchet-admin
