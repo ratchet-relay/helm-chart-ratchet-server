@@ -1,0 +1,53 @@
+name: Bug report
+description: Something in the chart does not work as documented.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Never paste private keys, KEKs, Secret contents or message payloads here. Rendered
+        manifests and resource names are fine. A security problem goes to the private report
+        form, not a public issue.
+  - type: input
+    id: version
+    attributes:
+      label: Chart version
+      description: The chart version you install, or the commit you use.
+      placeholder: 0.1.0
+    validations:
+      required: true
+  - type: input
+    id: platform
+    attributes:
+      label: Kubernetes and Helm versions, and the platform
+      description: The output of `kubectl version` and `helm version`, and where it runs (EKS, GKE, AKS, kind, your own).
+      placeholder: Kubernetes v1.33.4 on EKS, Helm v4.3.3
+    validations:
+      required: true
+  - type: input
+    id: server
+    attributes:
+      label: Server version
+      description: The image tag you run, if you set image.tag.
+      placeholder: v0.1.0-rc.1
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what you expected
+      description: Say whether it failed at install, at start, at founding or at an upgrade.
+    validations:
+      required: true
+  - type: textarea
+    id: values
+    attributes:
+      label: Values
+      description: Your values file, with names you would rather not share replaced.
+      render: yaml
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: Output and logs
+      description: The error from helm, and the logs of the pod or the founding Job (`kubectl logs`).
+      render: text

@@ -1,0 +1,189 @@
+# Ratchet Relay Server. Nothing here is tied to a cloud: what differs by platform (storage, how
+# the certificates arrive, the pods' cloud identity, load balancers) comes in through these values.
+
+nameOverride: ""
+fullnameOverride: ""
+
+image:
+  repository: ghcr.io/ratchet-relay/ratchet-server
+  # Empty: the chart's appVersion.
+  tag: ""
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+
+# The port of each node's mTLS listener, and of its Services.
+port: 7443
+
+# The nodes, by name: give one standalone node, or 3 to 16 clustered nodes plus any read replicas.
+# Each node is a StatefulSet of one pod, so it keeps its own name, address, certificate, role and
+# zone, and its pod mounts only its own key and KEK. A name is a DNS label: lowercase letters,
+# digits and '-'.
+#
+#   ratchet-0:
+#     # standalone, clustered or read_replica. A read replica runs as a clustered node that the
+#     # founding Job joins with add-node --read-only: it serves reads and never votes.
+#     role: clustered
+#     # The node's address, as in the URI SAN of its certificate:
+#     # spiffe://<trust domain>/node/<host>:<port>. Empty: the pod's name under the headless
+#     # Service, <fullname>-<node>-0.<fullname>.<namespace>.svc.<clusterDomain>.
+#     host: ""
+#     # rr.conf zone: voters of a group are spread over zones. With pinToZone, the pod is also
+#     # scheduled only in that zone (topology.kubernetes.io/zone), so the value stays true.
+#     zone: ""
+#     pinToZone: true
+#     # Replace the node's certificate and key volume, or its KEK volume, with any volume source,
+#     # for example a CSI volume. The files keep the names in tls.files and kek.file.
+#     tlsVolume: {}
+#     kekVolume: {}
+#     nodeSelector: {}
+#     tolerations: []
+#     resources: {}
+#     # Merged over service.perNode for this node's Service.
+#     service:
+#       annotations: {}
+nodes: {}
+
+# Kubernetes cluster domain, for the default node hosts.
+clusterDomain: cluster.local
+
+# rr.conf. The chart writes [server], [security], [extensions] and [logging]; settings adds to
+# them or overrides them, section by section, as on EC2.
+adminPrincipal: ""
+logLevel: info
+settings: {}
+#   server:
+#     accept_clients: "true"
+
+# Where each node's TLS files come from. By default: a Secret per node named
+# <fullname>-<node>-tls, of type kubernetes.io/tls, as cert-manager writes one, and a Secret
+# <fullname>-ca with both CA certificates. The pod copies them into /etc/ratchet/tls at start: a
+# renewed certificate takes effect when the pod restarts.
+tls:
+  # Name of each node's Secret; {{ .node }} is the node's name. Empty: <fullname>-<node>-tls.
+  secretNameTemplate: ""
+  certKey: tls.crt
+  keyKey: tls.key
+  ca:
+    # Empty: <fullname>-ca. It may be the nodes' own Secrets' CA too: set nodesKey to ca.crt and
+    # secretName to "" with fromNodeSecret.
+    secretName: ""
+    # Read the node CA from each node's own Secret, key nodesKey (cert-manager writes ca.crt).
+    fromNodeSecret: false
+    nodesKey: nodes-ca.pem
+    clientsKey: clients-ca.pem
+  # Replace the CA volume with any volume source. Its files must be named nodesKey and clientsKey.
+  caVolume: {}
+
+# Each node's 32-byte key-encryption key: a Secret per node named <fullname>-<node>-kek. Never
+# change it under a node's data.
+kek:
+  secretNameTemplate: ""
+  key: kek.bin
+
+# A client with monitor (or admin) on "*" for the rr_health readiness probe. Without it the probe
+# checks only that the listener takes TCP connections. The Secret holds a certificate and key
+# signed by the clients CA.
+health:
+  secretName: ""
+  certKey: tls.crt
+  keyKey: tls.key
+
+# Found the cluster: a Job runs rr_cluster start-cluster once every clustered node answers, then
+# add-node --read-only for each read replica that is not a member yet. Run again (an upgrade, or
+# a reinstall), it changes nothing on a founded cluster. Needs the admin client, whose SPIFFE ID
+# is adminPrincipal, in a Secret signed by the clients CA. Off: run the commands by hand.
+found:
+  enabled: true
+  adminSecret:
+    secretName: ""
+    certKey: tls.crt
+    keyKey: tls.key
+  # Voters of the cluster: 3 or 5, the first clustered nodes by name.
+  voters: 3
+  # Extra start-cluster options, such as --max-groups=N.
+  extraArgs: []
+  backoffLimit: 30
+  activeDeadlineSeconds: 1800
+  ttlSecondsAfterFinished: 3600
+  resources: {}
+
+service:
+  # The headless Service that names every pod. It publishes pods that are not ready, so the
+  # nodes and the founding Job reach them before the cluster is founded.
+  annotations: {}
+  # A Service per node, for clients outside the cluster: a LoadBalancer or a NodePort. The
+  # annotations choose the load balancer (AWS, GCP, MetalLB) or external-dns names.
+  perNode:
+    enabled: false
+    type: LoadBalancer
+    annotations: {}
+    loadBalancerClass: ""
+    externalTrafficPolicy: ""
+    loadBalancerSourceRanges: []
+
+persistence:
+  size: 20Gi
+  # Empty: the cluster's default storage class.
+  storageClassName: ""
+  accessModes:
+    - ReadWriteOnce
+  annotations: {}
+  labels: {}
+
+# A storage class for the data volumes, from a provisioner and its parameters, such as
+# ebs.csi.aws.com on EKS or pd.csi.storage.gke.io on GKE. persistence.storageClassName names it.
+storageClass:
+  create: false
+  name: ""
+  provisioner: ""
+  parameters: {}
+  reclaimPolicy: Retain
+  volumeBindingMode: WaitForFirstConsumer
+  allowVolumeExpansion: true
+
+serviceAccount:
+  create: true
+  # Empty: <fullname>.
+  name: ""
+  # For a cloud identity: eks.amazonaws.com/role-arn (IRSA), iam.gke.io/gcp-service-account.
+  annotations: {}
+  automountServiceAccountToken: false
+
+podLabels: {}
+podAnnotations: {}
+resources: {}
+nodeSelector: {}
+tolerations: []
+# Empty: spread the nodes over hosts when the scheduler can.
+affinity: {}
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 10001
+  runAsGroup: 10001
+  fsGroup: 10001
+  fsGroupChangePolicy: OnRootMismatch
+  seccompProfile:
+    type: RuntimeDefault
+
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop:
+      - ALL
+
+# How a changed node (image, rr.conf, scripts) restarts. Each node is its own StatefulSet, so
+# with RollingUpdate every changed node restarts at once, and a cluster loses its quorum until
+# they are back. OnDelete restarts a node only when you delete its pod: delete one, wait until
+# rr_cluster list-nodes shows every node ok, then the next. RollingUpdate suits a standalone node.
+updateStrategy: OnDelete
+
+# rrd shuts down in steps: give it time.
+terminationGracePeriodSeconds: 150
+
+readinessProbe:
+  initialDelaySeconds: 5
+  periodSeconds: 10
+  timeoutSeconds: 10
+  failureThreshold: 3

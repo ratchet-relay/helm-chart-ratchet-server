@@ -1,0 +1,251 @@
+{{- $root := . -}}
+{{- range $node := keys .Values.nodes | sortAlpha }}
+{{- $n := index $root.Values.nodes $node }}
+{{- $ctx := dict "root" $root "node" $node }}
+{{- $name := include "ratchet.nodeName" $ctx }}
+{{- $health := $root.Values.health.secretName }}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ $name }}
+  namespace: {{ $root.Release.Namespace }}
+  labels:
+    {{- include "ratchet.labels" $root | nindent 4 }}
+    app.kubernetes.io/component: node
+    ratchet-relay.io/node: {{ $node }}
+spec:
+  # One pod per node: a node's identity is its address and certificate, not an ordinal.
+  replicas: 1
+  serviceName: {{ include "ratchet.fullname" $root }}
+  podManagementPolicy: Parallel
+  updateStrategy:
+    type: {{ $root.Values.updateStrategy }}
+  persistentVolumeClaimRetentionPolicy:
+    whenDeleted: Retain
+    whenScaled: Retain
+  selector:
+    matchLabels:
+      {{- include "ratchet.selectorLabels" $root | nindent 6 }}
+      ratchet-relay.io/node: {{ $node }}
+  template:
+    metadata:
+      labels:
+        {{- include "ratchet.selectorLabels" $root | nindent 8 }}
+        app.kubernetes.io/component: node
+        ratchet-relay.io/node: {{ $node }}
+        ratchet-relay.io/role: {{ default "clustered" $n.role }}
+        {{- with $root.Values.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      annotations:
+        # A change to this node's rr.conf, or to the scripts, restarts it.
+        checksum/config: {{ include "ratchet.nodeChecksum" $ctx }}
+        {{- with $root.Values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      serviceAccountName: {{ include "ratchet.serviceAccountName" $root }}
+      automountServiceAccountToken: {{ $root.Values.serviceAccount.automountServiceAccountToken }}
+      {{- with $root.Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- toYaml $root.Values.podSecurityContext | nindent 8 }}
+      terminationGracePeriodSeconds: {{ $root.Values.terminationGracePeriodSeconds }}
+      {{- with (default $root.Values.nodeSelector $n.nodeSelector) }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with (default $root.Values.tolerations $n.tolerations) }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      affinity:
+        {{- if $root.Values.affinity }}
+        {{- toYaml $root.Values.affinity | nindent 8 }}
+        {{- else }}
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                topologyKey: kubernetes.io/hostname
+                labelSelector:
+                  matchLabels:
+                    {{- include "ratchet.selectorLabels" $root | nindent 20 }}
+                    app.kubernetes.io/component: node
+        {{- end }}
+        {{- if and $n.zone (ne (toString $n.pinToZone) "false") }}
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: topology.kubernetes.io/zone
+                    operator: In
+                    values:
+                      - {{ $n.zone | quote }}
+        {{- end }}
+      initContainers:
+        - name: prepare
+          image: {{ include "ratchet.image" $root }}
+          imagePullPolicy: {{ $root.Values.image.pullPolicy }}
+          command: ["bash", "/opt/ratchet/scripts/prepare.sh"]
+          env:
+            - name: CERT
+              value: /run/ratchet/node/{{ $root.Values.tls.certKey }}
+            - name: KEY
+              value: /run/ratchet/node/{{ $root.Values.tls.keyKey }}
+            - name: NODES_CA
+              value: {{ ternary "/run/ratchet/node" "/run/ratchet/ca" $root.Values.tls.ca.fromNodeSecret }}/{{ $root.Values.tls.ca.nodesKey }}
+            - name: CLIENTS_CA
+              value: /run/ratchet/ca/{{ $root.Values.tls.ca.clientsKey }}
+            - name: KEK
+              value: /run/ratchet/kek/{{ $root.Values.kek.key }}
+            {{- if $health }}
+            - name: HEALTH_CERT
+              value: /run/ratchet/health/{{ $root.Values.health.certKey }}
+            - name: HEALTH_KEY
+              value: /run/ratchet/health/{{ $root.Values.health.keyKey }}
+            {{- end }}
+          securityContext:
+            {{- toYaml $root.Values.securityContext | nindent 12 }}
+          volumeMounts:
+            - name: scripts
+              mountPath: /opt/ratchet/scripts
+              readOnly: true
+            - name: node-tls
+              mountPath: /run/ratchet/node
+              readOnly: true
+            - name: ca
+              mountPath: /run/ratchet/ca
+              readOnly: true
+            - name: node-kek
+              mountPath: /run/ratchet/kek
+              readOnly: true
+            {{- if $health }}
+            - name: health
+              mountPath: /run/ratchet/health
+              readOnly: true
+            {{- end }}
+            - name: tls
+              mountPath: /etc/ratchet/tls
+            - name: keys
+              mountPath: /etc/ratchet/keys
+      containers:
+        - name: rrd
+          image: {{ include "ratchet.image" $root }}
+          imagePullPolicy: {{ $root.Values.image.pullPolicy }}
+          # The image's default arguments: --config=/etc/ratchet/rr.conf -D /var/lib/ratchet.
+          ports:
+            - name: mtls
+              containerPort: {{ $root.Values.port }}
+              protocol: TCP
+          readinessProbe:
+            {{- if $health }}
+            exec:
+              command:
+                - rr_health
+                - --host=127.0.0.1
+                - --port={{ $root.Values.port }}
+                - --cert=/etc/ratchet/tls/health.pem
+                - --key=/etc/ratchet/tls/health.key
+                - --ca=/etc/ratchet/tls/nodes-ca.pem
+            {{- else }}
+            tcpSocket:
+              port: mtls
+            {{- end }}
+            initialDelaySeconds: {{ $root.Values.readinessProbe.initialDelaySeconds }}
+            periodSeconds: {{ $root.Values.readinessProbe.periodSeconds }}
+            timeoutSeconds: {{ $root.Values.readinessProbe.timeoutSeconds }}
+            failureThreshold: {{ $root.Values.readinessProbe.failureThreshold }}
+          {{- with (default $root.Values.resources $n.resources) }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          securityContext:
+            {{- toYaml $root.Values.securityContext | nindent 12 }}
+          volumeMounts:
+            - name: config
+              mountPath: /etc/ratchet/rr.conf
+              subPath: rr.conf
+              readOnly: true
+            - name: tls
+              mountPath: /etc/ratchet/tls
+              readOnly: true
+            - name: keys
+              mountPath: /etc/ratchet/keys
+              readOnly: true
+            - name: data
+              mountPath: /var/lib/ratchet
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: config
+          configMap:
+            name: {{ $name }}
+        - name: scripts
+          configMap:
+            name: {{ include "ratchet.fullname" $root }}-scripts
+        - name: node-tls
+          {{- if $n.tlsVolume }}
+          {{- toYaml $n.tlsVolume | nindent 10 }}
+          {{- else }}
+          secret:
+            secretName: {{ include "ratchet.tlsSecretName" $ctx }}
+            defaultMode: 0400
+          {{- end }}
+        - name: ca
+          {{- if $root.Values.tls.caVolume }}
+          {{- toYaml $root.Values.tls.caVolume | nindent 10 }}
+          {{- else }}
+          secret:
+            secretName: {{ include "ratchet.caSecretName" $root }}
+          {{- end }}
+        - name: node-kek
+          {{- if $n.kekVolume }}
+          {{- toYaml $n.kekVolume | nindent 10 }}
+          {{- else }}
+          secret:
+            secretName: {{ include "ratchet.kekSecretName" $ctx }}
+            defaultMode: 0400
+          {{- end }}
+        {{- if $health }}
+        - name: health
+          secret:
+            secretName: {{ $health }}
+            defaultMode: 0400
+        {{- end }}
+        - name: tls
+          emptyDir:
+            medium: Memory
+            sizeLimit: 1Mi
+        - name: keys
+          emptyDir:
+            medium: Memory
+            sizeLimit: 1Mi
+        - name: tmp
+          emptyDir: {}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+        labels:
+          {{- include "ratchet.selectorLabels" $root | nindent 10 }}
+          ratchet-relay.io/node: {{ $node }}
+          {{- with $root.Values.persistence.labels }}
+          {{- toYaml . | nindent 10 }}
+          {{- end }}
+        {{- with $root.Values.persistence.annotations }}
+        annotations:
+          {{- toYaml . | nindent 10 }}
+        {{- end }}
+      spec:
+        accessModes:
+          {{- toYaml $root.Values.persistence.accessModes | nindent 10 }}
+        {{- if $root.Values.persistence.storageClassName }}
+        storageClassName: {{ $root.Values.persistence.storageClassName | quote }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ $root.Values.persistence.size }}
+{{- end }}

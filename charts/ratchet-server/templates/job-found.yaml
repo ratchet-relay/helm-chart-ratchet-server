@@ -1,0 +1,114 @@
+{{- $clustered := include "ratchet.nodesWithRole" (dict "root" . "role" "clustered") | fromJsonArray }}
+{{- if and .Values.found.enabled (gt (len $clustered) 0) }}
+{{- $root := . }}
+{{- $replicas := include "ratchet.nodesWithRole" (dict "root" . "role" "read_replica") | fromJsonArray }}
+{{- $clusteredEp := list }}
+{{- range $clustered }}
+{{- $clusteredEp = append $clusteredEp (include "ratchet.nodeEndpoint" (dict "root" $root "node" .)) }}
+{{- end }}
+{{- $replicaEp := list }}
+{{- range $replicas }}
+{{- $replicaEp = append $replicaEp (include "ratchet.nodeEndpoint" (dict "root" $root "node" .)) }}
+{{- end }}
+{{- $spec := printf "%s|%s|%v|%s|%s" (join " " $clusteredEp) (join " " $replicaEp) .Values.found.voters (join " " .Values.found.extraArgs) (include "ratchet.image" .) }}
+# A plain Job, so any tool applies it: Helm, Kustomize, Argo CD or kubectl. Its name carries a
+# hash of what it does, as a Job cannot be changed: a new node list makes a new Job. Run again,
+# it changes nothing on a founded cluster.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "ratchet.fullname" . }}-found-{{ $spec | sha256sum | trunc 8 }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "ratchet.labels" . | nindent 4 }}
+    app.kubernetes.io/component: found
+spec:
+  backoffLimit: {{ .Values.found.backoffLimit }}
+  activeDeadlineSeconds: {{ .Values.found.activeDeadlineSeconds }}
+  ttlSecondsAfterFinished: {{ .Values.found.ttlSecondsAfterFinished }}
+  template:
+    metadata:
+      labels:
+        {{- include "ratchet.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: found
+    spec:
+      restartPolicy: Never
+      serviceAccountName: {{ include "ratchet.serviceAccountName" . }}
+      automountServiceAccountToken: false
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: found
+          image: {{ include "ratchet.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["bash", "/opt/ratchet/scripts/found.sh"]
+          env:
+            - name: CLUSTERED
+              value: {{ join " " $clusteredEp | quote }}
+            - name: REPLICAS
+              value: {{ join " " $replicaEp | quote }}
+            - name: VOTERS
+              value: {{ .Values.found.voters | quote }}
+            - name: EXTRA_ARGS
+              value: {{ join " " .Values.found.extraArgs | quote }}
+            - name: CERT
+              value: /run/ratchet/admin/{{ .Values.found.adminSecret.certKey }}
+            - name: KEY
+              value: /run/ratchet/admin/{{ .Values.found.adminSecret.keyKey }}
+            - name: CA
+              value: /run/ratchet/ca/{{ .Values.tls.ca.nodesKey }}
+          {{- with .Values.found.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          volumeMounts:
+            - name: scripts
+              mountPath: /opt/ratchet/scripts
+              readOnly: true
+            - name: admin
+              mountPath: /run/ratchet/admin
+              readOnly: true
+            - name: ca
+              mountPath: /run/ratchet/ca
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: scripts
+          configMap:
+            name: {{ include "ratchet.fullname" . }}-scripts
+        - name: admin
+          secret:
+            secretName: {{ .Values.found.adminSecret.secretName }}
+            defaultMode: 0400
+        - name: ca
+          {{- if .Values.tls.ca.fromNodeSecret }}
+          # The node CA, from the first clustered node's Secret.
+          secret:
+            secretName: {{ include "ratchet.tlsSecretName" (dict "root" . "node" (first $clustered)) }}
+            items:
+              - key: {{ .Values.tls.ca.nodesKey }}
+                path: {{ .Values.tls.ca.nodesKey }}
+          {{- else if .Values.tls.caVolume }}
+          {{- toYaml .Values.tls.caVolume | nindent 10 }}
+          {{- else }}
+          secret:
+            secretName: {{ include "ratchet.caSecretName" . }}
+          {{- end }}
+        - name: tmp
+          emptyDir: {}
+{{- end }}

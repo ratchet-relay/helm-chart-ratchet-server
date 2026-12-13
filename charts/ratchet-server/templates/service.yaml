@@ -1,0 +1,68 @@
+# The headless Service names every pod: <fullname>-<node>-0.<fullname>.<namespace>.svc. It
+# publishes pods that are not ready, so the nodes and the founding Job reach each other before
+# the cluster is founded.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "ratchet.fullname" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "ratchet.labels" . | nindent 4 }}
+  {{- with .Values.service.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector:
+    {{- include "ratchet.selectorLabels" . | nindent 4 }}
+    app.kubernetes.io/component: node
+  ports:
+    - name: mtls
+      port: {{ .Values.port }}
+      targetPort: mtls
+      protocol: TCP
+{{- if .Values.service.perNode.enabled }}
+{{- $root := . }}
+{{- range $node := keys .Values.nodes | sortAlpha }}
+{{- $n := index $root.Values.nodes $node }}
+{{- $svc := mergeOverwrite (deepCopy $root.Values.service.perNode) (default dict $n.service) }}
+---
+# A Service for this node alone, for clients outside the Kubernetes cluster.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "ratchet.nodeName" (dict "root" $root "node" $node) }}
+  namespace: {{ $root.Release.Namespace }}
+  labels:
+    {{- include "ratchet.labels" $root | nindent 4 }}
+    ratchet-relay.io/node: {{ $node }}
+  {{- with $svc.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  type: {{ $svc.type }}
+  {{- if $svc.loadBalancerClass }}
+  loadBalancerClass: {{ $svc.loadBalancerClass }}
+  {{- end }}
+  {{- if $svc.externalTrafficPolicy }}
+  externalTrafficPolicy: {{ $svc.externalTrafficPolicy }}
+  {{- end }}
+  {{- with $svc.loadBalancerSourceRanges }}
+  loadBalancerSourceRanges:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  # Clients reach a node before it is founded, as the founding needs.
+  publishNotReadyAddresses: true
+  selector:
+    {{- include "ratchet.selectorLabels" $root | nindent 4 }}
+    ratchet-relay.io/node: {{ $node }}
+  ports:
+    - name: mtls
+      port: {{ $root.Values.port }}
+      targetPort: mtls
+      protocol: TCP
+{{- end }}
+{{- end }}

@@ -1,0 +1,41 @@
+name: Feature or design request
+description: A new value or resource, a platform to support, or a change to how the chart works.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        A larger design change is discussed here before any code. A change to the server itself
+        starts in [ratchet-server](https://github.com/ratchet-relay/ratchet-server/issues).
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: What you are trying to deploy and what stops you today.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What you propose
+      description: The values you would like, as YAML if you can.
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      multiple: true
+      options:
+        - Nodes and StatefulSets
+        - Certificates and Secrets
+        - Storage
+        - Services and networking
+        - Founding and upgrades
+        - A platform (EKS, GKE, AKS, your own)
+        - Documentation
+        - Other
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives you considered

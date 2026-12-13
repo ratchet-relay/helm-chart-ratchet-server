@@ -1,0 +1,30 @@
+{{- include "ratchet.validate" . -}}
+{{- $root := . -}}
+{{- range $node := keys .Values.nodes | sortAlpha }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "ratchet.nodeName" (dict "root" $root "node" $node) }}
+  namespace: {{ $root.Release.Namespace }}
+  labels:
+    {{- include "ratchet.labels" $root | nindent 4 }}
+    app.kubernetes.io/component: node
+    ratchet-relay.io/node: {{ $node }}
+data:
+  rr.conf: |
+    {{- include "ratchet.rrConf" (dict "root" $root "node" $node) | trim | nindent 4 }}
+{{- end }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "ratchet.fullname" . }}-scripts
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "ratchet.labels" . | nindent 4 }}
+data:
+  prepare.sh: |
+{{ .Files.Get "files/prepare.sh" | indent 4 }}
+  found.sh: |
+{{ .Files.Get "files/found.sh" | indent 4 }}
