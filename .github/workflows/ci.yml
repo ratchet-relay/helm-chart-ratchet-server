@@ -108,8 +108,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # As the runner's user, which has no home in the image: Helm's plugin cache goes to /tmp.
       - name: helm-unittest
-        run: docker run --rm -u "$(id -u)" -v "$PWD/$CHART":/apps "$HELM_UNITTEST_IMAGE" .
+        run: docker run --rm -u "$(id -u)" -e XDG_CACHE_HOME=/tmp/.cache -v "$PWD/$CHART":/apps "$HELM_UNITTEST_IMAGE" .
 
   e2e:
     name: e2e
