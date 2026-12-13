@@ -1,0 +1,50 @@
+# What the Terraform module terraform-aws-ratchet-server's modules/eks feeds the chart, by hand:
+# gp3 volumes tagged for its snapshot schedule, each node pinned to its zone and behind an
+# internal NLB, and certificates from Secrets Manager through the Secrets Store CSI driver. Used
+# by helm lint and kubeconform only: kind has none of these.
+adminPrincipal: spiffe://ratchet.internal/rr/admin
+nodes:
+  ratchet-0:
+    host: ratchet-0.ratchet.internal
+    zone: us-east-1a
+    tlsVolume:
+      csi:
+        driver: secrets-store.csi.k8s.io
+        readOnly: true
+        volumeAttributes:
+          secretProviderClass: ratchet-0-tls
+    kekVolume:
+      csi:
+        driver: secrets-store.csi.k8s.io
+        readOnly: true
+        volumeAttributes:
+          secretProviderClass: ratchet-0-kek
+  ratchet-1:
+    host: ratchet-1.ratchet.internal
+    zone: us-east-1b
+  ratchet-2:
+    host: ratchet-2.ratchet.internal
+    zone: us-east-1c
+found:
+  adminSecret:
+    secretName: ratchet-admin
+service:
+  perNode:
+    enabled: true
+    type: LoadBalancer
+    loadBalancerClass: service.k8s.aws/nlb
+    annotations:
+      service.beta.kubernetes.io/aws-load-balancer-scheme: internal
+      service.beta.kubernetes.io/aws-load-balancer-nlb-target-type: ip
+persistence:
+  storageClassName: ratchet-gp3
+storageClass:
+  create: true
+  name: ratchet-gp3
+  provisioner: ebs.csi.aws.com
+  parameters:
+    type: gp3
+    encrypted: true
+    kmsKeyId: arn:aws:kms:us-east-1:111122223333:key/00000000-0000-0000-0000-000000000000
+    tagSpecification_1: ratchet:cluster=ratchet
+    tagSpecification_2: ratchet:volume=data

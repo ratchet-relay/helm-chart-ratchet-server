@@ -1,0 +1,61 @@
+suite: founding Job
+templates:
+  - templates/job-found.yaml
+release:
+  name: t
+  namespace: rr
+set:
+  adminPrincipal: spiffe://example.org/rr/admin
+  found.adminSecret.secretName: admin
+  nodes:
+    c: {}
+    a: {}
+    b: {host: b.example.com}
+    r: {role: read_replica}
+tests:
+  - it: founds the clustered nodes by name, then adds the read replicas
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: CLUSTERED
+            value: t-ratchet-server-a-0.t-ratchet-server.rr.svc.cluster.local:7443 b.example.com:7443 t-ratchet-server-c-0.t-ratchet-server.rr.svc.cluster.local:7443
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: REPLICAS
+            value: t-ratchet-server-r-0.t-ratchet-server.rr.svc.cluster.local:7443
+
+  - it: names the Job after what it does, so a new node list makes a new Job
+    asserts:
+      - matchRegex:
+          path: metadata.name
+          pattern: ^t-ratchet-server-found-[0-9a-f]{8}$
+
+  - it: makes no Job when founding is off
+    set:
+      found.enabled: false
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: runs as the server's user, without a service account token
+    asserts:
+      - equal:
+          path: spec.template.spec.securityContext.runAsUser
+          value: 10001
+      - equal:
+          path: spec.template.spec.automountServiceAccountToken
+          value: false
+---
+suite: founding Job, standalone
+templates:
+  - templates/job-found.yaml
+set:
+  nodes:
+    solo: {role: standalone}
+tests:
+  - it: makes no Job for a standalone node
+    asserts:
+      - hasDocuments:
+          count: 0

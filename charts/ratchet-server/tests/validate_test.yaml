@@ -1,0 +1,71 @@
+suite: refused node sets
+templates:
+  - templates/configmap.yaml
+set:
+  adminPrincipal: spiffe://example.org/rr/admin
+  found.adminSecret.secretName: admin
+tests:
+  - it: refuses no nodes
+    asserts:
+      - failedTemplate:
+          errorPattern: "give one standalone node, or 3 to 16 clustered nodes"
+
+  - it: refuses two clustered nodes
+    set:
+      nodes: {a: {}, b: {}}
+    asserts:
+      - failedTemplate:
+          errorPattern: "a cluster needs 3 to 16 clustered nodes"
+
+  - it: refuses a standalone node with others
+    set:
+      nodes: {a: {role: standalone}, b: {}, c: {}, d: {}}
+    asserts:
+      - failedTemplate:
+          errorPattern: "a standalone node runs alone"
+
+  - it: refuses an unknown role
+    set:
+      nodes: {a: {role: leader}, b: {}, c: {}}
+    asserts:
+      - failedTemplate:
+          errorPattern: "nodes.a.role must be standalone, clustered or read_replica"
+
+  - it: refuses a node name that is not a DNS label
+    set:
+      nodes: {Node_A: {}, b: {}, c: {}}
+    asserts:
+      - failedTemplate:
+          errorPattern: "is not a DNS label"
+
+  - it: refuses more voters than clustered nodes
+    set:
+      nodes: {a: {}, b: {}, c: {}, d: {}}
+      found.voters: 5
+    asserts:
+      - failedTemplate:
+          errorPattern: "found.voters is more than the clustered nodes"
+
+  - it: refuses a founding Job without the admin client
+    set:
+      nodes: {a: {}, b: {}, c: {}}
+      found.adminSecret.secretName: ""
+    asserts:
+      - failedTemplate:
+          errorPattern: "found.adminSecret.secretName"
+
+  - it: takes a cluster founded by hand without the admin client
+    set:
+      nodes: {a: {}, b: {}, c: {}}
+      found.enabled: false
+      found.adminSecret.secretName: ""
+    asserts:
+      - hasDocuments:
+          count: 4
+
+  - it: takes one standalone node
+    set:
+      nodes: {solo: {role: standalone}}
+    asserts:
+      - hasDocuments:
+          count: 2

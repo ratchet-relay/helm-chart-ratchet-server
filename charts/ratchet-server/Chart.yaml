@@ -1,0 +1,17 @@
+apiVersion: v2
+name: ratchet-server
+description: Ratchet Relay Server on Kubernetes, one StatefulSet per named node, with certificates from any source.
+type: application
+version: 0.1.0
+# The server image tag the chart deploys by default. image.tag overrides it.
+appVersion: "v0.1.0-rc.1"
+kubeVersion: ">=1.29.0-0"
+home: https://github.com/ratchet-relay/helm-chart-ratchet-server
+sources:
+  - https://github.com/ratchet-relay/helm-chart-ratchet-server
+  - https://github.com/ratchet-relay/ratchet-server
+keywords:
+  - ratchet-relay
+  - messaging
+annotations:
+  artifacthub.io/license: Apache-2.0

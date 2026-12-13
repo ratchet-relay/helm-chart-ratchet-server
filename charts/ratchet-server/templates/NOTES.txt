@@ -1,0 +1,26 @@
+{{- $clustered := include "ratchet.nodesWithRole" (dict "root" . "role" "clustered") | fromJsonArray -}}
+Ratchet Relay Server {{ include "ratchet.imageTag" . }}: {{ len .Values.nodes }} node(s) in {{ .Release.Namespace }}.
+
+The nodes:
+{{- range $node := keys .Values.nodes | sortAlpha }}
+  {{ $node }} ({{ default "clustered" (index $.Values.nodes $node).role }}): {{ include "ratchet.nodeEndpoint" (dict "root" $ "node" $node) }}
+{{- end }}
+
+Each node's certificate must carry the URI SAN spiffe://<trust domain>/node/<host>:<port> for the
+address above.
+{{- if gt (len $clustered) 0 }}
+{{- if .Values.found.enabled }}
+
+The founding Job runs rr_cluster start-cluster once every clustered node takes connections:
+  kubectl -n {{ .Release.Namespace }} logs -l app.kubernetes.io/instance={{ .Release.Name }},app.kubernetes.io/component=found
+{{- else }}
+
+Found the cluster by hand, as the admin client, once every node is up:
+  rr_cluster start-cluster{{ range $clustered }} --node={{ include "ratchet.nodeEndpoint" (dict "root" $ "node" .) }}{{ end }} --cert=ADMIN_CERT --key=ADMIN_KEY --ca=nodes-ca.pem
+{{- end }}
+{{- if eq .Values.updateStrategy "OnDelete" }}
+
+An upgrade restarts no node by itself (updateStrategy OnDelete). Restart them one at a time:
+delete a node's pod, wait until rr_cluster list-nodes shows every node ok, then the next.
+{{- end }}
+{{- end }}

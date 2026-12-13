@@ -1,0 +1,219 @@
+suite: nodes
+templates:
+  - templates/statefulset.yaml
+  - templates/configmap.yaml
+release:
+  name: t
+  namespace: rr
+set:
+  adminPrincipal: spiffe://example.org/rr/admin
+  found.adminSecret.secretName: admin
+  nodes:
+    a: {}
+    b: {}
+    c: {zone: zone-c}
+    r: {role: read_replica, host: r.example.com}
+tests:
+  - it: makes one StatefulSet of one pod per node
+    template: templates/statefulset.yaml
+    asserts:
+      - hasDocuments:
+          count: 4
+      - equal:
+          path: spec.replicas
+          value: 1
+      - equal:
+          path: metadata.name
+          value: t-ratchet-server-a
+        documentIndex: 0
+      - equal:
+          path: spec.serviceName
+          value: t-ratchet-server
+
+  - it: restarts a node only when its pod is deleted, by default
+    template: templates/statefulset.yaml
+    documentIndex: 0
+    asserts:
+      - equal:
+          path: spec.updateStrategy.type
+          value: OnDelete
+
+  - it: mounts only the node's own Secret and KEK, readable by the owner only
+    template: templates/statefulset.yaml
+    documentIndex: 1
+    asserts:
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: node-tls
+            secret:
+              secretName: t-ratchet-server-b-tls
+              defaultMode: 0400
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: node-kek
+            secret:
+              secretName: t-ratchet-server-b-kek
+              defaultMode: 0400
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: ca
+            secret:
+              secretName: t-ratchet-server-ca
+
+  - it: runs the image with its default arguments, as UID 10001, on a read-only root
+    template: templates/statefulset.yaml
+    documentIndex: 0
+    asserts:
+      - notExists:
+          path: spec.template.spec.containers[0].args
+      - notExists:
+          path: spec.template.spec.containers[0].command
+      - equal:
+          path: spec.template.spec.securityContext.runAsUser
+          value: 10001
+      - equal:
+          path: spec.template.spec.securityContext.fsGroup
+          value: 10001
+      - equal:
+          path: spec.template.spec.containers[0].securityContext.readOnlyRootFilesystem
+          value: true
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: ghcr.io/ratchet-relay/ratchet-server:v0.1.0-rc.1
+
+  - it: pins a node with a zone to that zone
+    template: templates/statefulset.yaml
+    documentIndex: 2
+    asserts:
+      - equal:
+          path: spec.template.spec.affinity.nodeAffinity.requiredDuringSchedulingIgnoredDuringExecution.nodeSelectorTerms[0].matchExpressions[0]
+          value:
+            key: topology.kubernetes.io/zone
+            operator: In
+            values: [zone-c]
+
+  - it: leaves a node without a zone free
+    template: templates/statefulset.yaml
+    documentIndex: 0
+    asserts:
+      - notExists:
+          path: spec.template.spec.affinity.nodeAffinity
+
+  - it: keeps the data volume when the release or the StatefulSet is deleted
+    template: templates/statefulset.yaml
+    documentIndex: 0
+    asserts:
+      - equal:
+          path: spec.persistentVolumeClaimRetentionPolicy
+          value: {whenDeleted: Retain, whenScaled: Retain}
+
+  - it: probes the listener by TCP without a health client
+    template: templates/statefulset.yaml
+    documentIndex: 0
+    asserts:
+      - exists:
+          path: spec.template.spec.containers[0].readinessProbe.tcpSocket
+      - notExists:
+          path: spec.template.spec.containers[0].readinessProbe.exec
+
+  - it: probes with rr_health when a health client is given
+    template: templates/statefulset.yaml
+    documentIndex: 0
+    set:
+      health.secretName: monitor
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].readinessProbe.exec.command[0]
+          value: rr_health
+      - contains:
+          path: spec.template.spec.initContainers[0].env
+          content:
+            name: HEALTH_CERT
+            value: /run/ratchet/health/tls.crt
+
+  - it: takes any volume source for a node's certificate, such as a CSI volume
+    template: templates/statefulset.yaml
+    documentIndex: 0
+    set:
+      nodes.a.tlsVolume:
+        csi:
+          driver: secrets-store.csi.k8s.io
+          readOnly: true
+          volumeAttributes:
+            secretProviderClass: ratchet-a
+    asserts:
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: node-tls
+            csi:
+              driver: secrets-store.csi.k8s.io
+              readOnly: true
+              volumeAttributes:
+                secretProviderClass: ratchet-a
+
+  - it: reads the node CA from each node's Secret with fromNodeSecret, as cert-manager writes it
+    template: templates/statefulset.yaml
+    documentIndex: 0
+    set:
+      tls.ca.fromNodeSecret: true
+      tls.ca.nodesKey: ca.crt
+    asserts:
+      - contains:
+          path: spec.template.spec.initContainers[0].env
+          content:
+            name: NODES_CA
+            value: /run/ratchet/node/ca.crt
+
+  - it: writes rr.conf with the image's paths and the node's zone
+    template: templates/configmap.yaml
+    documentIndex: 2
+    asserts:
+      - matchRegex:
+          path: data["rr.conf"]
+          pattern: (?m)^server_role = clustered$
+      - matchRegex:
+          path: data["rr.conf"]
+          pattern: (?m)^zone = zone-c$
+      - matchRegex:
+          path: data["rr.conf"]
+          pattern: (?m)^kek_path = /etc/ratchet/keys/kek.bin$
+      - matchRegex:
+          path: data["rr.conf"]
+          pattern: (?m)^admin_principal = spiffe://example.org/rr/admin$
+
+  - it: runs a read replica as clustered, since the server takes no read_replica role yet
+    template: templates/configmap.yaml
+    documentIndex: 3
+    asserts:
+      - matchRegex:
+          path: data["rr.conf"]
+          pattern: (?m)^server_role = clustered$
+
+  - it: lets settings override and add to rr.conf
+    template: templates/configmap.yaml
+    documentIndex: 0
+    set:
+      settings:
+        server:
+          accept_clients: "false"
+        logging:
+          level: debug
+        cluster:
+          peer_queue_bytes: 128MB
+    asserts:
+      - matchRegex:
+          path: data["rr.conf"]
+          pattern: (?m)^accept_clients = false$
+      - matchRegex:
+          path: data["rr.conf"]
+          pattern: (?m)^level = debug$
+      - notMatchRegex:
+          path: data["rr.conf"]
+          pattern: (?m)^level = info$
+      - matchRegex:
+          path: data["rr.conf"]
+          pattern: (?m)^\[cluster\]\npeer_queue_bytes = 128MB$

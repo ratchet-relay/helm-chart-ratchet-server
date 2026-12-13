@@ -1,0 +1,22 @@
+{{- if .Values.storageClass.create }}
+{{- if not .Values.storageClass.provisioner }}
+{{- fail "storageClass.provisioner: name the CSI driver, such as ebs.csi.aws.com or pd.csi.storage.gke.io" }}
+{{- end }}
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: {{ default (include "ratchet.fullname" .) .Values.storageClass.name }}
+  labels:
+    {{- include "ratchet.labels" . | nindent 4 }}
+provisioner: {{ .Values.storageClass.provisioner }}
+{{- with .Values.storageClass.parameters }}
+parameters:
+  {{- range $k, $v := . }}
+  {{ $k }}: {{ $v | toString | quote }}
+  {{- end }}
+{{- end }}
+# Retain: deleting the release or a claim never deletes a node's data.
+reclaimPolicy: {{ .Values.storageClass.reclaimPolicy }}
+volumeBindingMode: {{ .Values.storageClass.volumeBindingMode }}
+allowVolumeExpansion: {{ .Values.storageClass.allowVolumeExpansion }}
+{{- end }}

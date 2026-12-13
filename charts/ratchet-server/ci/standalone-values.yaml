@@ -1,0 +1,12 @@
+# One standalone node, behind its own Service.
+nodes:
+  solo:
+    role: standalone
+    host: solo.ratchet.example.com
+updateStrategy: RollingUpdate
+service:
+  perNode:
+    enabled: true
+    type: NodePort
+persistence:
+  size: 1Gi

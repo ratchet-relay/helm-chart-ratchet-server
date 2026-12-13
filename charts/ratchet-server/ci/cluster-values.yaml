@@ -1,0 +1,20 @@
+# Three clustered nodes and a read replica, founded by the Job. Used by helm lint, kubeconform,
+# and the kind install, which makes the Secrets it names.
+adminPrincipal: spiffe://test.ratchet/rr/admin
+nodes:
+  node-a: {}
+  node-b: {}
+  node-c: {}
+  replica:
+    role: read_replica
+found:
+  adminSecret:
+    secretName: ratchet-admin
+health:
+  secretName: ratchet-admin
+persistence:
+  size: 1Gi
+resources:
+  requests:
+    cpu: 50m
+    memory: 64Mi
