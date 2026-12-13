@@ -79,6 +79,10 @@ tls:
 kek:
   secretNameTemplate: ""
   key: kek.bin
+  # How the file holds the KEK: raw, its 32 bytes, or base64, the bytes as base64 text, as the
+  # Terraform module terraform-aws-ratchet-server stores it in Secrets Manager. The pod decodes it
+  # at start. The Secrets Store CSI driver writes a secret as stored, without decoding it.
+  encoding: raw
 
 # A client with monitor (or admin) on "*" for the rr_health readiness probe. Without it the probe
 # checks only that the listener takes TCP connections. The Secret holds a certificate and key

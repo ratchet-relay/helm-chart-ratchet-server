@@ -155,6 +155,28 @@ tests:
               volumeAttributes:
                 secretProviderClass: ratchet-a
 
+  - it: takes the KEK as its raw 32 bytes by default
+    template: templates/statefulset.yaml
+    documentIndex: 0
+    asserts:
+      - contains:
+          path: spec.template.spec.initContainers[0].env
+          content:
+            name: KEK_ENCODING
+            value: raw
+
+  - it: decodes a base64 KEK, as Secrets Manager holds it through the CSI driver
+    template: templates/statefulset.yaml
+    documentIndex: 0
+    set:
+      kek.encoding: base64
+    asserts:
+      - contains:
+          path: spec.template.spec.initContainers[0].env
+          content:
+            name: KEK_ENCODING
+            value: base64
+
   - it: reads the node CA from each node's Secret with fromNodeSecret, as cert-manager writes it
     template: templates/statefulset.yaml
     documentIndex: 0
