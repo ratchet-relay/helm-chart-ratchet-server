@@ -27,6 +27,8 @@ head -c 32 /dev/urandom >"$work/kek.raw"
 base64 <"$work/kek.raw" | tr -d "\n" >"$work/kek.b64"
 head -c 31 /dev/urandom >"$work/kek.short"
 echo 'not base64 !' >"$work/kek.bad"
+# The container runs as 10001: open the folder (mktemp makes it 0700) and its throwaway files.
+chmod 0755 "$work"
 chmod 0644 "$work"/*
 
 # prepare KEK_FILE ENCODING: runs prepare.sh, then prints the KEK it wrote as hex, and its mode.
